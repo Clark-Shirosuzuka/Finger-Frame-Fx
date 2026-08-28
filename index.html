@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<title>Finger Frame FX</title>
+<meta name="description" content="Real-time camera effect: frame visuals between your fingertips." />
+<meta name="theme-color" content="#07070c" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div id="app">
+
+  <!-- LAYER 1: camera -->
+  <video id="camera-video" playsinline muted autoplay></video>
+
+  <!-- LAYER 2: effect renderer (Canvas 2D) -->
+  <canvas id="effect-canvas"></canvas>
+
+  <!-- LAYER 3: tracking / debug overlay -->
+  <canvas id="debug-canvas"></canvas>
+
+  <!-- LAYER 4: UI -->
+  <div id="ui-layer">
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <i></i><i></i><i></i><i></i>
+        </span>
+        Finger Frame FX
+      </div>
+      <div class="topbar-actions">
+        <button id="debug-btn" class="icon-btn" aria-label="Toggle debug overlay" title="Debug">◈</button>
+        <button id="clean-btn" class="icon-btn" aria-label="Toggle clean mode" title="Clean tracking points">◎</button>
+        <button id="display-btn" class="icon-btn" aria-label="Clear display" title="Clear display">⌗</button>
+        <button id="settings-btn" class="icon-btn" aria-label="Settings">⚙</button>
+        <button id="help-btn" class="icon-btn" aria-label="Tutorial and guide" title="Tutorial">?</button>
+      </div>
+    </header>
+
+    <div id="status-pill" class="status-pill" data-state="idle">
+      <span class="status-dot"></span>
+      <span id="status-text">Show both hands</span>
+    </div>
+
+    <div id="gesture-toast" class="gesture-toast hidden">
+      <span id="gesture-icon" class="gesture-icon"></span>
+      <span class="gesture-copy">
+        <span id="gesture-name" class="gesture-name"></span>
+        <span id="gesture-effect" class="gesture-effect"></span>
+      </span>
+    </div>
+
+    <div id="capture-countdown" class="capture-countdown hidden"><span id="capture-countdown-number">3</span></div>
+
+    <div id="rec-indicator" class="rec-indicator hidden">
+      <span class="rec-dot"></span> REC <span id="rec-time">00:00</span>
+    </div>
+
+    <div id="debug-panel" class="debug-panel hidden">
+      <div>FPS <b id="dbg-fps">–</b></div>
+      <div>Hands <b id="dbg-hands">0</b></div>
+      <div>Gesture <b id="dbg-gesture">–</b></div>
+      <div>Effect <b id="dbg-effect">–</b></div>
+      <div>Confidence <b id="dbg-conf">–</b></div>
+    </div>
+
+    <div class="bottom-area">
+
+      <div class="tab-row" id="tab-row">
+        <button class="tab-btn active" data-tab="fx">FX</button>
+        <button class="tab-btn" data-tab="media">Media</button>
+        <button class="tab-btn" data-tab="gesture">Gesture</button>
+      </div>
+
+      <div class="shutter-row">
+        <button id="start-camera-btn" class="side-btn camera-toggle-btn" aria-label="Toggle camera" title="Camera">
+          <span class="side-icon">◉</span>
+        </button>
+
+        <button id="capture-btn" class="shutter-btn" aria-label="Capture photo" title="Capture photo">
+          <span class="shutter-inner"></span>
+        </button>
+
+        <button id="record-btn" class="side-btn" aria-label="Record video" title="Record">
+          <span class="side-icon rec-icon"></span>
+        </button>
+      </div>
+
+      <button id="add-media-btn" class="pill-btn">+ Add Media</button>
+    </div>
+
+    <!-- Tapping anywhere outside an open sheet closes it -->
+    <div id="sheet-scrim" class="sheet-scrim"></div>
+
+    <!-- FX sheet -->
+    <div id="fx-sheet" class="sheet hidden" data-sheet="fx">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">Effects</div>
+      <div class="mode-row" id="control-mode-row">
+        <button class="mode-btn active" data-mode="gesture">Gesture</button>
+        <button class="mode-btn" data-mode="manual">Manual</button>
+        <button class="mode-btn" data-mode="locked">Locked</button>
+      </div>
+      <div class="fx-grid" id="fx-grid"></div>
+    </div>
+
+    <!-- Media sheet -->
+    <div id="media-sheet" class="sheet hidden" data-sheet="media">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">Media</div>
+      <div class="setting-row">
+        <label>Fit mode</label>
+        <div class="segmented" id="fit-mode-row">
+          <button class="seg-btn active" data-fit="cover">Cover</button>
+          <button class="seg-btn" data-fit="contain">Contain</button>
+          <button class="seg-btn" data-fit="stretch">Stretch</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <label>Current media</label>
+        <span id="media-name" class="muted">None — showing live camera</span>
+      </div>
+      <div class="media-actions">
+        <button id="add-media-btn-2" class="pill-btn full">+ Add Image or Video</button>
+        <button id="remove-media-btn" class="pill-btn full media-remove-btn hidden" type="button">× Remove Media</button>
+      </div>
+    </div>
+
+    <!-- Gesture sheet -->
+    <div id="gesture-sheet" class="sheet hidden" data-sheet="gesture">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">Gesture Map</div>
+      <div class="gesture-list" id="gesture-list"></div>
+    </div>
+
+    <!-- Settings sheet -->
+    <div id="settings-sheet" class="sheet hidden" data-sheet="settings">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">Settings</div>
+      <div class="settings-scroll">
+
+        <div class="settings-group">
+          <div class="settings-group-title">Tracking</div>
+          <div class="setting-row">
+            <label for="set-smoothness">Tracking smoothness</label>
+            <div class="segmented" id="set-smoothness">
+              <button class="seg-btn" data-val="low">Low</button>
+              <button class="seg-btn active" data-val="medium">Medium</button>
+              <button class="seg-btn" data-val="high">High</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="set-sensitivity">Detection sensitivity</label>
+            <input type="range" id="set-sensitivity" min="0.2" max="0.9" step="0.05" value="0.5" />
+          </div>
+          <div class="setting-row performance-row">
+            <label for="set-performance">Performance mode <span class="muted">Auto adapts tracking load to your device</span></label>
+            <div class="segmented performance-picker" id="set-performance">
+              <button class="seg-btn active" data-val="auto">Auto</button>
+              <button class="seg-btn" data-val="balanced">Balanced</button>
+              <button class="seg-btn" data-val="smooth">Smooth</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="set-points">Show tracking points</label>
+            <input type="checkbox" id="set-points" class="switch" checked />
+          </div>
+          <div class="setting-row">
+            <label for="set-border">Show frame border</label>
+            <input type="checkbox" id="set-border" class="switch" checked />
+          </div>
+          <div class="setting-row">
+            <label for="set-border-color">Border color</label>
+            <div class="segmented" id="set-border-color">
+              <button class="seg-btn active" data-val="white">White</button>
+              <button class="seg-btn" data-val="cyan">Cyan</button>
+              <button class="seg-btn" data-val="magenta">Magenta</button>
+              <button class="seg-btn" data-val="green">Green</button>
+              <button class="seg-btn" data-val="none">None</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="set-frame-mode">Frame mode</label>
+            <div class="segmented" id="set-frame-mode">
+              <button class="seg-btn active" data-val="two-hand">Two-Hand</button>
+              <button class="seg-btn" data-val="four-finger">4-Finger</button>
+              <button class="seg-btn" data-val="custom">Custom</button>
+            </div>
+          </div>
+          <div class="setting-row custom-corner-row hidden" id="custom-corner-row">
+            <label>Custom corners</label>
+            <div class="custom-corners" id="custom-corners"></div>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-group-title">Effects</div>
+          <div class="setting-row"><label>Effect intensity</label><input type="range" id="set-intensity" min="0" max="1" step="0.05" value="0.6" /></div>
+          <div class="setting-row"><label>Glow strength</label><input type="range" id="set-glow" min="0" max="1" step="0.05" value="0.6" /></div>
+          <div class="setting-row"><label>Glitch amount</label><input type="range" id="set-glitch" min="0" max="1" step="0.05" value="0.5" /></div>
+          <div class="setting-row"><label>RGB split</label><input type="range" id="set-rgbsplit" min="0" max="1" step="0.05" value="0.5" /></div>
+          <div class="setting-row"><label>Scanline strength</label><input type="range" id="set-scanline" min="0" max="1" step="0.05" value="0.5" /></div>
+          <div class="setting-row"><label>Motion reactivity</label><input type="range" id="set-motion" min="0" max="1" step="0.05" value="0.7" /></div>
+          <div class="setting-row"><label>Motion trail amount</label><input type="range" id="set-trail-amount" min="0" max="1" step="0.05" value="0.55" /></div>
+          <div class="setting-row"><label>Trail duration</label><input type="range" id="set-trail-duration" min="0" max="0.8" step="0.05" value="0.32" /></div>
+          <div class="setting-row default-transition-row">
+  <label>Default transition</label>
+  <div class="default-transition-picker" id="default-transition-picker">
+    <button type="button" class="default-transition-button" id="set-transition-style" aria-haspopup="listbox" aria-expanded="false">
+      <span class="default-transition-icon">✦</span>
+      <span class="default-transition-label">Morph</span>
+      <span class="default-transition-chevron">⌄</span>
+    </button>
+    <div class="default-transition-menu" id="default-transition-menu" role="listbox">
+      <button type="button" class="default-transition-option" data-value="fade" role="option"><span>◌</span><span><b>Fade</b><small>Clean dissolve</small></span></button>
+      <button type="button" class="default-transition-option selected" data-value="morph" role="option"><span>✦</span><span><b>Morph</b><small>Soft FX morph</small></span></button>
+      <button type="button" class="default-transition-option" data-value="glitch" role="option"><span>⌁</span><span><b>Glitch</b><small>Digital burst</small></span></button>
+      <button type="button" class="default-transition-option" data-value="flash" role="option"><span>✧</span><span><b>Flash</b><small>Quick flash</small></span></button>
+      <button type="button" class="default-transition-option" data-value="swipe" role="option"><span>➜</span><span><b>Swipe</b><small>Directional sweep</small></span></button>
+    </div>
+  </div>
+</div>
+        </div>
+
+        <div class="settings-group experimental-group">
+          <div class="settings-group-title">Experimental Playground</div>
+          <div class="setting-row">
+            <label for="set-impact">Impact bursts <span class="muted">Fast movement creates a shockwave</span></label>
+            <input type="checkbox" id="set-impact" class="switch" checked />
+          </div>
+          <div class="setting-row"><label for="set-impact-threshold">Impact sensitivity</label><input type="range" id="set-impact-threshold" min="0.35" max="1.6" step="0.05" value="0.78" /></div>
+          <div class="setting-row">
+            <label for="set-echo">Echo frames <span class="muted">Leaves ghost outlines during fast moves</span></label>
+            <input type="checkbox" id="set-echo" class="switch" checked />
+          </div>
+          <div class="setting-row"><label for="set-echo-count">Echo count</label><input type="range" id="set-echo-count" min="1" max="5" step="1" value="3" /></div>
+          <div class="setting-row">
+            <label for="set-gesture-shortcuts">Gesture shortcuts <span class="muted">☝️ Pinky = clear display · Pinky + ring = restore</span></label>
+            <input type="checkbox" id="set-gesture-shortcuts" class="switch" />
+          </div>
+          <div class="setting-row">
+            <label for="set-distance-fx">Two-hand distance FX <span class="muted">Hand spacing changes FX strength, not frame geometry</span></label>
+            <input type="checkbox" id="set-distance-fx" class="switch" checked />
+          </div>
+          <div class="setting-row"><label for="set-distance-sensitivity">Distance sensitivity</label><input type="range" id="set-distance-sensitivity" min="0.1" max="1.5" step="0.05" value="0.65" /></div>
+          <div class="setting-row">
+            <label for="set-hold-fx">Gesture hold boost <span class="muted">Holding a confirmed gesture temporarily boosts FX</span></label>
+            <input type="checkbox" id="set-hold-fx" class="switch" checked />
+          </div>
+          <div class="setting-row"><label for="set-hold-threshold">Hold threshold <span id="hold-threshold-label" class="value-label">0.9s</span></label><input type="range" id="set-hold-threshold" min="500" max="1800" step="100" value="900" /></div>
+          <div class="setting-row"><label for="set-hold-boost">Hold boost</label><input type="range" id="set-hold-boost" min="0" max="1" step="0.05" value="0.35" /></div>
+          <div class="setting-row two-hand-control-row">
+            <label>Two-hand control <span class="muted">Changes FX only, or the image inside the tracked shape</span></label>
+            <div class="seg-row" id="two-hand-control">
+              <button type="button" class="seg-btn active" data-twohand="fx">FX Only</button>
+              <button type="button" class="seg-btn" data-twohand="content">FX + Content</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="set-pinch-pulse">Pinch pulse <span class="muted">Pinch briefly boosts the active effect</span></label>
+            <input type="checkbox" id="set-pinch-pulse" class="switch" checked />
+          </div>
+          <div class="setting-row"><label for="set-pinch-strength">Pinch pulse strength</label><input type="range" id="set-pinch-strength" min="0" max="1" step="0.05" value="0.35" /></div>
+          <div class="setting-row combo-setting">
+            <label for="set-gesture-combo">Gesture burst <span class="muted">Hold a gesture, then move fast to trigger a short FX burst</span></label>
+            <input type="checkbox" id="set-gesture-combo" class="switch" checked />
+          </div>
+          <div class="setting-row"><label for="set-gesture-combo-sensitivity">Gesture burst sensitivity</label><input type="range" id="set-gesture-combo-sensitivity" min="0.1" max="1.5" step="0.05" value="0.78" /></div>
+          <div class="experimental-note">These are visual extras only. Tracking, the fingertip frame, and the MP4 recorder remain unchanged.</div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-group-title">Gesture</div>
+          <div class="setting-row">
+            <label for="set-gesture-on">Gesture mode</label>
+            <input type="checkbox" id="set-gesture-on" class="switch" checked />
+          </div>
+          <div class="setting-row">
+            <label for="set-confirm">Gesture confirmation time</label>
+            <input type="range" id="set-confirm" min="100" max="600" step="25" value="250" />
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-group-title">Capture</div>
+          <div class="setting-row">
+            <label for="set-capture-timer">Photo timer <b id="capture-timer-label">0s</b></label>
+            <input type="range" id="set-capture-timer" min="0" max="15" step="1" value="0" />
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-group-title">Camera</div>
+          <div class="setting-row">
+            <label for="set-facing">Camera</label>
+            <div class="segmented" id="set-facing">
+              <button class="seg-btn active" data-val="user">Front</button>
+              <button class="seg-btn" data-val="environment">Back</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="set-resolution">Resolution</label>
+            <div class="segmented" id="set-resolution">
+              <button class="seg-btn" data-val="480">480p</button>
+              <button class="seg-btn active" data-val="720">720p</button>
+              <button class="seg-btn" data-val="1080">1080p</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="set-mirror">Mirror camera</label>
+            <input type="checkbox" id="set-mirror" class="switch" checked />
+          </div>
+        </div>
+
+        <div class="settings-actions">
+          <button id="reset-settings-btn" class="pill-btn full reset-settings-btn" type="button">↺ Reset All Settings</button>
+          <button id="open-guide-btn" class="pill-btn full guide-open-btn" type="button">? Tutorial &amp; Guide</button>
+          <div class="settings-version">V7.26 · Tutorial baseline</div>
+        </div>
+
+        <button id="test-shape-btn" class="pill-btn full ghost">Test Shape (no camera needed)</button>
+      </div>
+    </div>
+
+    <!-- First launch overlay -->
+    <div id="first-launch" class="overlay">
+      <div class="overlay-card">
+        <span class="brand-mark big" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <h1>FINGER FRAME FX</h1>
+        <p class="tagline">Create visual effects<br />between your fingertips.</p>
+        <ol class="steps">
+          <li><span>1</span>Allow camera access</li>
+          <li><span>2</span>Hold both hands up</li>
+          <li><span>3</span>Make a frame with your fingers</li>
+          <li><span>4</span>Change gestures to change effects</li>
+        </ol>
+        <button id="get-started-btn" class="cta-btn">GET STARTED</button>
+        <button id="skip-launch-btn" class="link-btn">Skip, just show me the camera</button>
+      </div>
+    </div>
+
+    <!-- Error / permission overlay -->
+    <div id="error-overlay" class="overlay hidden">
+      <div class="overlay-card">
+        <span class="error-icon">⚠</span>
+        <h2 id="error-title">Camera unavailable</h2>
+        <p id="error-message" class="tagline">Something went wrong.</p>
+        <button id="error-retry-btn" class="cta-btn">Try Again</button>
+        <button id="error-dismiss-btn" class="link-btn">Continue without camera</button>
+      </div>
+    </div>
+
+    <!-- Recording unsupported / save toast -->
+    <div id="save-toast" class="save-toast hidden">
+      <img id="save-toast-preview" class="save-toast-preview hidden" alt="Captured photo preview" />
+      <video id="save-toast-video" class="save-toast-preview save-toast-video hidden" muted playsinline preload="metadata" aria-label="Captured video preview"></video>
+      <span id="save-toast-text"></span>
+      <a id="save-toast-link" class="save-toast-link" download>Save Photo</a>
+      <button id="save-toast-close" class="save-toast-close" type="button" aria-label="Dismiss capture result">×</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- Minimal HUD that remains visible in Clear Display mode. -->
+<div id="clean-fx-indicator" class="clean-fx-indicator hidden" aria-live="polite">
+  <span id="clean-fx-indicator-icon" class="clean-fx-indicator-icon">✦</span>
+  <span class="clean-fx-indicator-copy">
+    <span id="clean-fx-indicator-label" class="clean-fx-indicator-label">FX CHANGED</span>
+    <span id="clean-fx-indicator-effect" class="clean-fx-indicator-effect">MORPH FX</span>
+  </span>
+  <span id="clean-fx-indicator-pulse" class="clean-fx-indicator-pulse"></span>
+</div>
+
+<button id="display-restore-btn" class="display-restore-btn" type="button" aria-label="Show all display">SHOW DISPLAY</button>
+
+<!-- V7.26 tutorial / guide -->
+<div id="guide-overlay" class="guide-overlay hidden" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+  <div class="guide-backdrop" id="guide-backdrop"></div>
+  <section class="guide-card" role="document">
+    <div class="guide-top">
+      <div>
+        <div class="guide-kicker">FINGER FRAME FX · QUICK GUIDE</div>
+        <h2 id="guide-title">Make your frame. Let the FX follow.</h2>
+      </div>
+      <button id="guide-close-btn" class="guide-close" type="button" aria-label="Close tutorial">×</button>
+    </div>
+    <p class="guide-intro">A quick tour of the camera, fingertip frame, gestures, effects, capture tools, and experimental controls.</p>
+    <div class="guide-steps">
+      <article class="guide-step"><span class="guide-num">01</span><div><h3>Start the camera</h3><p>Allow camera access, then hold both hands in view. The frame follows the tracked fingertips.</p></div></article>
+      <article class="guide-step"><span class="guide-num">02</span><div><h3>Make the frame</h3><p>Use the active frame mode to define the four corners. Move your hands naturally—the smoothing system keeps the shape stable.</p></div></article>
+      <article class="guide-step"><span class="guide-num">03</span><div><h3>Switch effects</h3><p>Open <b>FX</b> for the effect grid or use the assigned gestures. Gesture changes are shown by the indicator so you know which FX is active.</p></div></article>
+      <article class="guide-step"><span class="guide-num">04</span><div><h3>Try gesture shortcuts</h3><p>When shortcuts are enabled, <b>pinky</b> clears the display while <b>pinky + ring</b> restores it. The clear-state indicator remains visible while the display is hidden.</p></div></article>
+      <article class="guide-step"><span class="guide-num">05</span><div><h3>Use two-hand controls</h3><p><b>FX Only</b> changes the effect response. <b>FX + Content</b> also lets hand spacing and motion influence the media inside the tracked shape.</p></div></article>
+      <article class="guide-step"><span class="guide-num">06</span><div><h3>Capture or record</h3><p>Use the center shutter for a photo, or the side record button for video. A photo timer gives you time to pose before capture.</p></div></article>
+      <article class="guide-step"><span class="guide-num">07</span><div><h3>Experiment safely</h3><p>Impact bursts, echo frames, pinch pulse, gesture burst, and distance FX are visual modifiers. They do not change the fingertip geometry.</p></div></article>
+      <article class="guide-step"><span class="guide-num">08</span><div><h3>Need a clean reset?</h3><p>Use <b>Reset All Settings</b> to restore defaults without restarting the page or camera session.</p></div></article>
+    </div>
+    <div class="guide-tip"><span>✦</span><div><b>Tip</b><p>For smoother tracking on phones, start with <b>Performance → Auto</b>. Use Balanced if the device gets warm or the preview starts to stutter.</p></div></div>
+    <button id="guide-done-btn" class="cta-btn guide-done-btn" type="button">GOT IT — SHOW ME THE CAMERA</button>
+  </section>
+</div>
+
+<!-- V7.25.1 custom reset confirmation -->
+<div id="reset-settings-dialog" class="reset-dialog hidden" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="reset-dialog-title">
+  <button id="reset-dialog-backdrop" class="reset-dialog-backdrop" type="button" aria-label="Close reset confirmation"></button>
+  <div class="reset-dialog-card" role="document">
+    <div class="reset-dialog-icon">↺</div>
+    <div class="reset-dialog-kicker">SETTINGS RESET</div>
+    <h2 id="reset-dialog-title">Restore default settings?</h2>
+    <p>Your camera stays running. Only Finger Frame FX settings, gesture assignments, and FX profiles will return to their defaults.</p>
+    <div class="reset-dialog-note"><span>✓</span> Camera permission and current camera session are kept.</div>
+    <div class="reset-dialog-actions">
+      <button id="reset-cancel-btn" class="reset-dialog-cancel" type="button">CANCEL</button>
+      <button id="reset-confirm-btn" class="reset-dialog-confirm" type="button">RESET SETTINGS</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="media-input" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4" hidden />
+<canvas id="compositor-canvas" hidden></canvas>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

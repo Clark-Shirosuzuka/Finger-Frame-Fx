@@ -1,0 +1,9 @@
+{
+  "name": "finger-frame-fx",
+  "version": "7.28.0",
+  "private": true,
+  "description": "Browser-based hand-tracking camera effects playground by Shirosuzuka.",
+  "scripts": {
+    "start": "npx serve ."
+  }
+}
